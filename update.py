@@ -15,12 +15,6 @@ RELEASE_URL = 'https://cdn.crate.io/downloads/releases/'
 CRATEDB_RELEASE_URL = 'https://cdn.crate.io/downloads/releases/cratedb'
 CRATEDB_NIGHTLY_URL = 'https://cdn.crate.io/downloads/releases/nightly'
 
-JDK_URLS = {
-    (13, 0, 1): 'https://download.java.net/java/GA/jdk13.0.1/cec27d702aa74d5a8630c65ae61e4305/9/GPL/openjdk-13.0.1_linux-x64_bin.tar.gz',
-    (12, 0, 1): 'https://download.java.net/java/GA/jdk12.0.1/69cfe15208a647278a19ef0990eea691/12/GPL/openjdk-12.0.1_linux-x64_bin.tar.gz',
-    (11, 0, 1): 'https://download.java.net/java/GA/jdk11/13/GPL/openjdk-11.0.1_linux-x64_bin.tar.gz'
-}
-
 
 class Version(NamedTuple):
     major: int
@@ -49,15 +43,6 @@ def latest_crash() -> Version:
     with urlopen('https://crate.io/versions.json') as r:
         d = json.load(r)
         return Version.parse(d['crash'])
-
-
-def jdk_url_and_sha(jdk_version):
-    if jdk_version not in JDK_URLS:
-        raise ValueError(f'No URL for JDK version {jdk_version} found.')
-    url = JDK_URLS[jdk_version]
-    with urlopen(url + '.sha256') as r:
-        sha256 = r.read().decode('utf-8')
-    return url, sha256
 
 
 def url_exists(url: str) -> bool:
@@ -124,7 +109,6 @@ def get_parser() -> argparse.ArgumentParser:
         choices=['x64_linux', 'aarch64_linux'],
         help='The target system architecture.')
     parser.add_argument('--crash-version', type=Version.parse)
-    parser.add_argument('--jdk-version', type=Version.parse)
     parser.add_argument('--template', type=str)
     return parser
 
@@ -144,14 +128,6 @@ def main():
     assert cratedb_version and cratedb_url
 
     crash_version, crash_url = ensure_existing_crash_release(args.crash_version)
-    if cratedb_version >= (4, 1, 0):
-        jdk_version_default = (13, 0, 1)
-    elif cratedb_version >= (4, 0, 0):
-        jdk_version_default = (12, 0, 1)
-    else:
-        jdk_version_default = (11, 0, 1)
-    jdk_version = args.jdk_version or jdk_version_default
-    jdk_url, jdk_sha256 = jdk_url_and_sha(jdk_version)
     template = args.template or find_template_for_version(cratedb_version)
 
     env = Environment(loader=FileSystemLoader(os.path.dirname(__file__)))
@@ -162,9 +138,6 @@ def main():
         CRATE_URL=cratedb_url, # for versions < 4.2
         CRASH_VERSION=crash_version,
         CRASH_URL=crash_url,
-        JDK_VERSION=jdk_version,
-        JDK_URL=jdk_url,
-        JDK_SHA256=jdk_sha256,
         BUILD_TIMESTAMP=dt.datetime.now(dt.UTC).isoformat()
     ))
 
