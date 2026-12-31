@@ -53,23 +53,20 @@ def url_exists(url: str) -> bool:
         return False
 
 
-def ensure_existing_crash_release(version: Optional[Version]) -> Tuple[Version, str]:
+def ensure_existing_crash_release(version: Optional[Version]) -> Version:
     if not version:
         version = latest_crash()
     url = f"https://files.pythonhosted.org/packages/source/c/crash/crash-{version}.tar.gz"
     if url_exists(url):
-        return version, url
+        return version
     else:
         raise ValueError(f'No release found for crash {version}')
 
 
-def ensure_existing_cratedb_release(cratedb_version: Version, platform: str) -> str:
+def ensure_existing_cratedb_release(cratedb_version: Version | str, platform: str) -> str:
     cratedb_tarball = f'crate-{cratedb_version}.tar.gz'
     if isinstance(cratedb_version, tuple):
-        if cratedb_version >= (4, 2, 0):
-            url = urljoin(urljoin(CRATEDB_RELEASE_URL + '/', platform + '/'), cratedb_tarball)
-        else:
-            url = urljoin(RELEASE_URL, cratedb_tarball)
+        url = urljoin(urljoin(CRATEDB_RELEASE_URL + '/', platform + '/'), cratedb_tarball)
     else:
         url = urljoin(RELEASE_URL, cratedb_version)
     if url_exists(url):
@@ -118,16 +115,20 @@ def main():
     args = parser.parse_args()
 
     platform = args.platform
+    # argparse ensures exactly one of --cratedb-version and --cratedb-tarball
     if args.cratedb_version:
         cratedb_version = args.cratedb_version
-        cratedb_url = ensure_existing_cratedb_release(cratedb_version, platform)
-    if args.cratedb_tarball:
+        ensure_existing_cratedb_release(cratedb_version, platform)
+    else:
         cratedb_url = ensure_existing_cratedb_release(args.cratedb_tarball, platform)
         cratedb_version = version_from_url(cratedb_url)
 
-    assert cratedb_version and cratedb_url
+    assert cratedb_version
 
-    crash_version, crash_url = ensure_existing_crash_release(args.crash_version)
+    if cratedb_version < (4, 2, 0):
+        parser.error('CrateDB < 4.2 is not supported')
+
+    crash_version = ensure_existing_crash_release(args.crash_version)
     template = args.template or find_template_for_version(cratedb_version)
 
     env = Environment(loader=FileSystemLoader(os.path.dirname(__file__)))
@@ -135,9 +136,7 @@ def main():
     print(template.render(
         CRATE_VERSION=cratedb_version,
         CRATE_RELEASE_URL=CRATEDB_RELEASE_URL if cratedb_version.snapshot is None else CRATEDB_NIGHTLY_URL,
-        CRATE_URL=cratedb_url, # for versions < 4.2
         CRASH_VERSION=crash_version,
-        CRASH_URL=crash_url,
         BUILD_TIMESTAMP=dt.datetime.now(dt.UTC).isoformat()
     ))
 
