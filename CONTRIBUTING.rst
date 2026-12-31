@@ -25,6 +25,23 @@ use those commands::
     # Build
     docker build --file Dockerfile-${CRATEDB_VERSION} --tag local/crate:${CRATEDB_VERSION} .
 
+To create a container image from a CrateDB EE nightly build, pass the host of the
+CrateDB EE package registry with ``--ee-release-host``. With ``--ee-token``,
+``update.py`` reads the registry token from stdin, and uses it to check that the
+build exists. The image build uses the token to download the tarball, as a build
+secret, so it doesn't end up in the image. Build secrets need BuildKit, the
+default builder since Docker 23.0::
+
+    # Create Dockerfile for building a CrateDB EE nightly image
+    export CRATEDB_VERSION=6.6.0-2026-12-30-00-01-37ff39f
+    export CRATE_EE_RELEASE_HOST=<host>
+    # Enter the registry token; read -s keeps it out of the terminal and the shell history
+    read -rs DOCKER_PASSWORD && export DOCKER_PASSWORD
+    python3 update.py --cratedb-tarball crate-ee-${CRATEDB_VERSION}.tar.gz --ee-release-host ${CRATE_EE_RELEASE_HOST} --ee-token <<< "${DOCKER_PASSWORD}" > Dockerfile-${CRATEDB_VERSION}
+
+    # Build
+    docker build --secret id=crate_ee_token,env=DOCKER_PASSWORD --file Dockerfile-${CRATEDB_VERSION} --tag local/crate:${CRATEDB_VERSION} .
+
 To introspect the software versions available, run::
 
     docker run -it --rm local/crate:${CRATEDB_VERSION} crate -v

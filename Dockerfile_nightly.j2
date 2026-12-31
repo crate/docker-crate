@@ -13,16 +13,25 @@ RUN dnf install --nodocs --assumeyes gzip python3 python3-pip shadow-utils tar u
     && rm -rf /var/cache/yum
 
 # Install CrateDB
-RUN groupadd crate \
+{%- if CRATE_EE %}
+# The EE package registry needs a token. It's a build secret, so it doesn't end up in the image.
+# curl reads it from stdin, so it doesn't show up in the process list either.
+{%- endif %}
+RUN {% if CRATE_EE %}--mount=type=secret,id=crate_ee_token,required=true {% endif %}groupadd crate \
     && useradd -u 1000 -g crate -d /crate crate \
-    && export PLATFORM="$( \
+    && export CRATE_URL="$( \
         case $(uname --m) in \
-            x86_64)  echo "" ;; \
-            aarch64) echo "aarch64_linux" ;; \
+            x86_64)  echo "{{ CRATE_URL_X86_64 }}" ;; \
+            aarch64) echo "{{ CRATE_URL_AARCH64 }}" ;; \
         esac)" \
-    && export CRATE_URL={{ CRATE_RELEASE_URL }}/${PLATFORM}/{{ CRATE_TAR_GZ }} \
+{%- if CRATE_EE %}
+{#- EE file names include the architecture, so they are saved under the OSS name #}
+    && printf 'header = "Authorization: token %s"\n' "$(cat /run/secrets/crate_ee_token)" | curl --config - -fSL -o {{ CRATE_TAR_GZ }} "${CRATE_URL}" \
+    && printf 'header = "Authorization: token %s"\n' "$(cat /run/secrets/crate_ee_token)" | curl --config - -fSL -o {{ CRATE_TAR_GZ }}.asc "${CRATE_URL}.asc" \
+{%- else %}
     && curl -fSL -O ${CRATE_URL} \
     && curl -fSL -O ${CRATE_URL}.asc \
+{%- endif %}
     && export GNUPGHOME="$(mktemp -d)" \
     && gpg --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys 90C23FC6585BC0717F8FBFC37FAAE51A06F6EAEB \
     && gpg --batch --verify {{ CRATE_TAR_GZ }}.asc {{ CRATE_TAR_GZ }} \
@@ -56,7 +65,7 @@ COPY --chown=1000:0 config/log4j2.properties /crate/config/log4j2.properties
 
 LABEL maintainer="Crate.io <office@crate.io>" \
     org.opencontainers.image.created="{{ BUILD_TIMESTAMP }}" \
-    org.opencontainers.image.title="crate" \
+    org.opencontainers.image.title="{% if CRATE_EE %}cratedb-ee{% else %}crate{% endif %}" \
     org.opencontainers.image.description="CrateDB is a distributed SQL database that handles massive amounts of machine data in real-time." \
     org.opencontainers.image.url="https://crate.io/products/cratedb/" \
     org.opencontainers.image.source="https://github.com/crate/docker-crate" \
